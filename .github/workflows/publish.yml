@@ -1,0 +1,30 @@
+name: Publish signed Pulse installer
+on:
+  push:
+    branches: [main]
+    paths: ['latest.json']
+  workflow_dispatch:
+permissions:
+  contents: write
+concurrency:
+  group: pulse-release
+  cancel-in-progress: false
+jobs:
+  publish:
+    if: github.repository == 'sayrejeri/Pulse-Releases' && github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    steps:
+      - name: Publish verified release files
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          git init -q
+          git fetch --depth=1 "https://github.com/$GITHUB_REPOSITORY.git" "$GITHUB_SHA"
+          git checkout FETCH_HEAD -- latest.json Pulse-Setup.exe SHA256SUMS
+          sha256sum -c SHA256SUMS
+          version=$(jq -er '.version' latest.json)
+          [[ "$version" =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]]
+          expected="https://github.com/$GITHUB_REPOSITORY/releases/download/v$version/Pulse-Setup.exe"
+          jq -e --arg url "$expected" '.platforms["windows-x86_64"] | .url == $url and (.signature | length > 50)' latest.json
+          gh release create "v$version" Pulse-Setup.exe latest.json SHA256SUMS --repo "$GITHUB_REPOSITORY" --target "$GITHUB_SHA" --latest --title "Pulse $version" --notes 'Windows x64. Run Pulse-Setup.exe once, then install future updates from Settings. Includes integrated Blox RP tools. The updater signature is separate from Windows publisher signing.'
